@@ -11,8 +11,8 @@
 // does NOT display the archive. There is intentionally no client-side
 // password gate: that would not be real protection.
 window.ARCHIVE_CONFIG = {
-  SUPABASE_URL: "",        // e.g. "https://xxxxxxxxxxxx.supabase.co"
-  SUPABASE_ANON_KEY: "",   // anon / public key from the new project
+  SUPABASE_URL: "https://tfocfgisbyyfpclsvtjh.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_CuTsdWi8yu8xln6QCRrpvQ_pItbTo1z",
   ALLOWED_EMAIL: "nickdrzayich@gmail.com",
   STORAGE_BUCKET: "archive-media"
 };
