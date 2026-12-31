@@ -43,6 +43,14 @@
   details.add { margin:0 0 16px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 16px; }
   details.add form { display:grid; gap:10px; margin-top:12px; }
   [hidden] { display:none !important; }
+  .peoplebar { display:flex; gap:10px; overflow-x:auto; padding:4px 2px 14px; }
+  .personchip { flex:0 0 auto; width:104px; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--card); padding:0; color:var(--text); cursor:pointer; text-align:left; }
+  .personchip img { width:100%; aspect-ratio:16/10; object-fit:cover; display:block; }
+  .personchip .pname { font-weight:700; font-size:15px; padding:8px 10px 0; }
+  .personchip .pcount { color:var(--muted); font-size:12px; padding:0 10px 9px; }
+  .personchip.active { outline:2px solid var(--accent); outline-offset:-2px; }
+  .yearhead { font-size:22px; font-weight:800; margin:22px 2px 10px; }
+  .yearhead span { color:var(--muted); font-weight:500; font-size:14px; }
 </style>
 </head>
 <body>
@@ -55,9 +63,6 @@
       <option value="video">Videos</option>
       <option value="audio">Audio</option>
       <option value="picture">Pictures</option>
-    </select>
-    <select id="personFilter" aria-label="Person" hidden>
-      <option value="">Everyone</option>
     </select>
     <button id="signOut" class="secondary" hidden>Sign out</button>
   </div>
@@ -101,7 +106,8 @@
         <button type="submit">Add to archive</button>
       </form>
     </details>
-    <div id="grid" class="grid"></div>
+    <div id="peopleBar" class="peoplebar"></div>
+    <div id="grid"></div>
     <div id="empty" class="empty" hidden>
       <p><strong>Nothing here yet.</strong></p>
       <p>Add a YouTube video or upload a file from the hard drive using “Add media” above.</p>
@@ -138,7 +144,6 @@
     var signedIn = id === "archive";
     $("search").hidden = !signedIn;
     $("typeFilter").hidden = !signedIn;
-    $("personFilter").hidden = !signedIn;
     $("signOut").hidden = !signedIn;
   }
 
@@ -171,27 +176,45 @@
     return [];
   }
 
+  var selectedPerson = "";
+
+  function cardHtml(item) {
+    var who = peopleOf(item).length ? " · " + escapeHtml(peopleOf(item).join(", ")) : "";
+    return '<button class="card" data-index="' + items.indexOf(item) + '">' +
+      '<div class="thumb">' + thumbHtml(item) + '</div>' +
+      '<div class="meta"><div class="title">' + escapeHtml(item.title) + '</div>' +
+      '<div class="sub">' + escapeHtml(item.type) + who + '</div></div></button>';
+  }
+
   function render() {
     var q = $("search").value.trim().toLowerCase();
     var type = $("typeFilter").value;
-    var person = $("personFilter").value;
     var visible = items.filter(function (item) {
       if (type && item.type !== type) return false;
-      if (person && peopleOf(item).indexOf(person) === -1) return false;
+      if (selectedPerson && peopleOf(item).indexOf(selectedPerson) === -1) return false;
       if (!q) return true;
       return ((item.title || "") + " " + (item.description || "") + " " + peopleOf(item).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
-    $("grid").innerHTML = visible.map(function (item, i) {
-      var date = item.taken_at ? " · " + escapeHtml(item.taken_at) : "";
-      var who = peopleOf(item).length ? " · " + escapeHtml(peopleOf(item).join(", ")) : "";
-      return '<button class="card" data-index="' + items.indexOf(item) + '">' +
-        '<div class="thumb">' + thumbHtml(item) + '</div>' +
-        '<div class="meta"><div class="title">' + escapeHtml(item.title) + '</div>' +
-        '<div class="sub">' + escapeHtml(item.type) + date + who + '</div></div></button>';
+    var byYear = {};
+    visible.forEach(function (item) {
+      var y = item.taken_at ? String(item.taken_at).slice(0, 4) : "Undated";
+      (byYear[y] = byYear[y] || []).push(item);
+    });
+    var years = Object.keys(byYear).sort(function (a, b) {
+      if (a === "Undated") return 1;
+      if (b === "Undated") return -1;
+      return Number(b) - Number(a);
+    });
+    $("grid").innerHTML = years.map(function (y) {
+      return '<div class="yearhead">' + escapeHtml(y) + ' <span>' + byYear[y].length + '</span></div>' +
+        '<div class="grid">' + byYear[y].map(cardHtml).join("") + '</div>';
     }).join("");
     $("empty").hidden = visible.length !== 0;
     Array.prototype.forEach.call(document.querySelectorAll(".card"), function (card) {
       card.addEventListener("click", function () { openItem(items[Number(card.dataset.index)]); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".personchip"), function (chip) {
+      chip.classList.toggle("active", chip.dataset.person === selectedPerson);
     });
   }
 
@@ -211,16 +234,35 @@
     for (var i = 0; i < items.length; i++) {
       if (items[i].storage_path) items[i]._signedUrl = await signedUrl(items[i].storage_path);
     }
-    var counts = {};
+    var counts = {}, covers = {};
     items.forEach(function (item) {
-      peopleOf(item).forEach(function (p) { counts[p] = (counts[p] || 0) + 1; });
+      peopleOf(item).forEach(function (p) {
+        counts[p] = (counts[p] || 0) + 1;
+        if (!covers[p] && item.source === "youtube" && item.youtube_id) covers[p] = item.youtube_id;
+      });
     });
-    var current = $("personFilter").value;
-    $("personFilter").innerHTML = '<option value="">Everyone</option>' +
-      Object.keys(counts).sort().map(function (p) {
-        return '<option value="' + escapeHtml(p) + '">' + escapeHtml(p) + ' (' + counts[p] + ')</option>';
-      }).join("");
-    $("personFilter").value = current;
+    var order = ["Emmi", "Cove", "June", "Olive", "Banks", "Jessie", "Nick"];
+    var names = Object.keys(counts).sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
+    });
+    function chip(person, label, count, coverId) {
+      var img = coverId ? '<img alt="" loading="lazy" src="https://i.ytimg.com/vi/' + encodeURIComponent(coverId) + '/hqdefault.jpg">' : "";
+      return '<button class="personchip" data-person="' + escapeHtml(person) + '">' + img +
+        '<div class="pname">' + escapeHtml(label) + '</div><div class="pcount">' + count + ' videos</div></button>';
+    }
+    var firstCover = null;
+    for (var j = 0; j < items.length; j++) {
+      if (items[j].source === "youtube" && items[j].youtube_id) { firstCover = items[j].youtube_id; break; }
+    }
+    $("peopleBar").innerHTML = chip("", "Everyone", items.length, firstCover) +
+      names.map(function (p) { return chip(p, p, counts[p], covers[p]); }).join("");
+    Array.prototype.forEach.call(document.querySelectorAll(".personchip"), function (chipEl) {
+      chipEl.addEventListener("click", function () {
+        selectedPerson = chipEl.dataset.person;
+        render();
+      });
+    });
     render();
   }
 
@@ -250,7 +292,6 @@
   });
   $("search").addEventListener("input", render);
   $("typeFilter").addEventListener("change", render);
-  $("personFilter").addEventListener("change", render);
   $("addType").addEventListener("change", function () {
     var yt = $("addType").value === "youtube";
     $("addYoutube").hidden = !yt;
