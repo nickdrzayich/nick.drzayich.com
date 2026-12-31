@@ -56,6 +56,9 @@
       <option value="audio">Audio</option>
       <option value="picture">Pictures</option>
     </select>
+    <select id="personFilter" aria-label="Person" hidden>
+      <option value="">Everyone</option>
+    </select>
     <button id="signOut" class="secondary" hidden>Sign out</button>
   </div>
 </header>
@@ -93,6 +96,7 @@
         <input id="addFile" type="file">
         <input id="addYoutube" type="text" placeholder="YouTube link or video ID" hidden>
         <input id="addDescription" type="text" placeholder="Description (optional)">
+        <input id="addPeople" type="text" placeholder="People (comma-separated, e.g. Emmi, Cove)">
         <p id="addStatus" class="muted" role="status"></p>
         <button type="submit">Add to archive</button>
       </form>
@@ -134,6 +138,7 @@
     var signedIn = id === "archive";
     $("search").hidden = !signedIn;
     $("typeFilter").hidden = !signedIn;
+    $("personFilter").hidden = !signedIn;
     $("signOut").hidden = !signedIn;
   }
 
@@ -160,20 +165,29 @@
     return icons[item.type] || icons.video;
   }
 
+  function peopleOf(item) {
+    if (Array.isArray(item.people)) return item.people;
+    if (typeof item.people === "string") return item.people.split(",").map(function (p) { return p.trim(); }).filter(Boolean);
+    return [];
+  }
+
   function render() {
     var q = $("search").value.trim().toLowerCase();
     var type = $("typeFilter").value;
+    var person = $("personFilter").value;
     var visible = items.filter(function (item) {
       if (type && item.type !== type) return false;
+      if (person && peopleOf(item).indexOf(person) === -1) return false;
       if (!q) return true;
-      return ((item.title || "") + " " + (item.description || "")).toLowerCase().indexOf(q) !== -1;
+      return ((item.title || "") + " " + (item.description || "") + " " + peopleOf(item).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
     $("grid").innerHTML = visible.map(function (item, i) {
       var date = item.taken_at ? " · " + escapeHtml(item.taken_at) : "";
+      var who = peopleOf(item).length ? " · " + escapeHtml(peopleOf(item).join(", ")) : "";
       return '<button class="card" data-index="' + items.indexOf(item) + '">' +
         '<div class="thumb">' + thumbHtml(item) + '</div>' +
         '<div class="meta"><div class="title">' + escapeHtml(item.title) + '</div>' +
-        '<div class="sub">' + escapeHtml(item.type) + date + '</div></div></button>';
+        '<div class="sub">' + escapeHtml(item.type) + date + who + '</div></div></button>';
     }).join("");
     $("empty").hidden = visible.length !== 0;
     Array.prototype.forEach.call(document.querySelectorAll(".card"), function (card) {
@@ -197,6 +211,16 @@
     for (var i = 0; i < items.length; i++) {
       if (items[i].storage_path) items[i]._signedUrl = await signedUrl(items[i].storage_path);
     }
+    var counts = {};
+    items.forEach(function (item) {
+      peopleOf(item).forEach(function (p) { counts[p] = (counts[p] || 0) + 1; });
+    });
+    var current = $("personFilter").value;
+    $("personFilter").innerHTML = '<option value="">Everyone</option>' +
+      Object.keys(counts).sort().map(function (p) {
+        return '<option value="' + escapeHtml(p) + '">' + escapeHtml(p) + ' (' + counts[p] + ')</option>';
+      }).join("");
+    $("personFilter").value = current;
     render();
   }
 
@@ -226,6 +250,7 @@
   });
   $("search").addEventListener("input", render);
   $("typeFilter").addEventListener("change", render);
+  $("personFilter").addEventListener("change", render);
   $("addType").addEventListener("change", function () {
     var yt = $("addType").value === "youtube";
     $("addYoutube").hidden = !yt;
@@ -272,7 +297,8 @@
       title: $("addTitle").value.trim(),
       description: $("addDescription").value.trim() || null,
       type: kind === "youtube" ? "video" : kind,
-      source: kind === "youtube" ? "youtube" : "storage"
+      source: kind === "youtube" ? "youtube" : "storage",
+      people: $("addPeople").value.split(",").map(function (p) { return p.trim(); }).filter(Boolean)
     };
     try {
       if (kind === "youtube") {
